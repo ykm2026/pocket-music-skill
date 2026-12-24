@@ -1,8 +1,26 @@
 ---
 name: pocket-music-skill
+slug: pocket-music-skill
+displayName: 口袋音乐一键搭建
+display_name: 口袋音乐一键搭建
+display_name_en: Pocket Music Builder
+version: 1.0.0
+summary: 一键搭建并部署「口袋音乐」手机端音乐 PWA，含在线搜索、自动最高音质、私有云曲库、词曲全解、微信短链分享与离线缓存。
+license: MIT
 description: |
   Build and deploy a personal mobile music PWA ("口袋音乐") on EdgeOne Pages. This skill should be used when a user asks to create, deploy, or customize a mobile-first music player with online search, automatic highest-quality playback, cloud/private song library, lyrics and song commentary, short-link sharing to WeChat, offline service worker, and optional local-file playback. Includes a cleaned, ready-to-deploy site template and initialization/validation scripts.
   Trigger phrases: 搭建口袋音乐, 部署手机音乐播放器, 做一个音乐PWA, 音乐播放器模板, pocket music, mobile music player PWA.
+description_zh: 一键搭建并部署「口袋音乐」手机端音乐 PWA，含在线搜索、自动最高音质、私有云曲库、词曲全解、微信短链分享与 PWA 离线缓存。
+description_en: One-click builder for a personal mobile music PWA on EdgeOne Pages, with online search, automatic highest-quality playback, private cloud library, song notes, WeChat short-link sharing, and offline caching.
+examples_zh:
+  - "帮我搭建口袋音乐"
+  - "部署一个手机音乐播放器到 EdgeOne"
+  - "做一个带词曲全解和微信分享的音乐 PWA"
+examples_en:
+  - "Build my Pocket Music player"
+  - "Deploy a mobile music PWA to EdgeOne Pages"
+  - "Create a music player with lyrics notes and WeChat short-link sharing"
+author: "ykm2026"
 agent_created: true
 ---
 
