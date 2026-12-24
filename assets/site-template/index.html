@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fed">
+  <!-- 网易公版电影直链有 Referer 防盗链：不带 Referer 才允许访问 -->
+  <meta name="referrer" content="no-referrer">
+  <title>口袋音乐</title>
+  <meta name="apple-mobile-web-app-title" content="口袋音乐">
+  <meta name="application-name" content="口袋音乐">
+  <link rel="manifest" href="manifest.json?v=18" type="application/manifest+json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-bar">
+    <div class="brand"><span class="dot">●</span> 口袋音乐</div>
+    <span class="stats-pill hidden" id="statsPill" title="本机同步在线状态">👥 在线 <b id="statsOnline">0</b> · 累计 <b id="statsTotal">0</b></span>
+    <button class="home-cat-btn" id="homeCatBtn" type="button" title="榜单分类">🗂 分类</button>
+  </header>
+
+  <main id="views">
+    <!-- 本地音乐 -->
+    <section class="view hidden" id="view-local">
+      <div class="section-title">本地歌曲 <span class="cnt" id="localCount"></span><button class="mini-upload" id="localMiniImport" type="button" title="从手机导入本地歌曲">＋ 导入本地</button></div>
+      <div id="localList" class="track-list"></div>
+    </section>
+
+    <!-- 云端音乐库 -->
+    <section class="view" id="view-cloud">
+      <div class="cloud-cat-bar">
+        <div class="cloud-cats" id="cloudCats"></div>
+      </div>
+      <div class="section-title"><span id="cloudCatTitle">全部</span> <span class="cnt" id="cloudCount"></span><button class="mini-upload" id="cloudMiniUpload" type="button" title="上传歌曲到云端">⬆ 上传云端</button></div>
+      <div id="cloudList" class="track-list"></div>
+    </section>
+
+    <!-- 搜索 -->
+    <section class="view hidden" id="view-search">
+      <div class="search-wrap">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索歌曲 / 歌手…" autocomplete="off" enterkeyhint="search">
+          <button id="proxyQuickBtn" class="proxy-quick" type="button" title="切换接口代理" aria-label="切换接口代理">▾</button>
+          <button id="searchBtn">搜索</button>
+        </div>
+        <div id="proxyQuickMenu" class="proxy-quick-menu hidden"></div>
+        <div id="searchSuggest" class="search-suggest hidden"></div>
+      </div>
+      <div class="chart-tabs" id="chartTabs">
+        <button class="chart-tab active" data-chart="hot">热歌榜</button>
+        <button class="chart-tab" data-chart="douyin">抖音榜</button>
+        <button class="chart-tab" data-chart="old">经典老歌</button>
+        <button class="chart-tab" data-chart="yue">粤语榜</button>
+        <button class="chart-tab" data-chart="dj">DJ榜</button>
+        <button class="chart-tab" data-chart="new">新歌榜</button>
+        <button class="chart-tab" data-chart="run">跑步榜</button>
+        <button class="chart-tab" data-chart="en">英文榜</button>
+        <button class="chart-tab" data-chart="kr">韩语榜</button>
+        <button class="chart-tab" data-chart="jp">日语榜</button>
+      </div>
+      <div class="section-title" id="hotTitle"><span id="hotTitleText">🔥 热歌榜 · 点歌即播</span><button class="hot-refresh" id="hotRefresh" title="换一批">↻ 换一批</button></div>
+      <div id="searchList" class="track-list"></div>
+    </section>
+
+    <!-- 歌单 -->
+    <section class="view hidden" id="view-playlists">
+      <div class="pl-head">
+        <div class="pl-tools">
+          <button class="ghost-btn" id="exportBtn">⬇ 导出</button>
+          <button class="ghost-btn" id="plImportBtn">⬆ 导入</button>
+          <button class="primary-btn" id="newPlBtn">＋ 新建</button>
+        </div>
+        <input type="file" id="plImportFile" accept="application/json,.json" hidden>
+      </div>
+      <div id="recentWrap"></div>
+      <div id="plList" class="pl-list"></div>
+    </section>
+
+    <!-- 设置（第五个页面，与云端/本地/搜索/歌单平级） -->
+    <section class="view hidden settings-page" id="view-settings">
+      <div class="modal">
+        <div class="set-tabs">
+          <button class="set-tab active" data-tab="cloud">云端</button>
+          <button class="set-tab" data-tab="local">本地</button>
+          <button class="set-tab" data-tab="base">搜索</button>
+          <button class="set-tab" data-tab="app">设置APP</button>
+        </div>
+        <div class="set-panel" id="setCloud">
+          <div class="cloud-tools">
+            <button class="primary-btn" id="cloudUploadBtn" disabled>🔒 上传歌曲（先解锁）</button>
+            <div class="cloud-subtools">
+              <button class="ghost-btn" id="cloudFixBtn" disabled>⏱ 修正时长</button>
+              <button class="ghost-btn" id="cloudAuthBtn">🔑 管理解锁</button>
+            </div>
+          </div>
+          <input type="file" id="cloudFileInput" accept="audio/*" multiple hidden>
+          <p class="hint"><b>听歌无需密码</b>，任何设备打开都能听、能加进歌单。<b>上传/删除/改密码</b>需点「🔑 管理解锁」输入密码——防止别人乱删你的歌。单首 ≤25MB，总空间 1GB。</p>
+          <div class="cloud-usage" id="cloudUsage"></div>
+          <div class="flow-panel" id="flowPanel">
+            <div class="flow-head">本月云端流量 <span>自动统计 · 可手填校正</span></div>
+            <div class="flow-row">
+              <div class="flow-label">Cloud Functions 数据传输 <em>5 GB/月</em></div>
+              <div class="flow-line">
+                <span class="flow-num" id="flowFnNum">自动 0 MB</span>
+                <span class="usage-bar flow-bar"><i id="flowFnBar"></i></span>
+                <label class="flow-edit">手填 <input id="flowFnInput" type="number" min="0" step="0.1" inputmode="decimal" placeholder="GB"></label>
+              </div>
+            </div>
+            <div class="flow-row">
+              <div class="flow-label">Blob 数据传输 <em>10 GB/月</em></div>
+              <div class="flow-line">
+                <span class="flow-num" id="flowBlobNum">自动 0 MB</span>
+                <span class="usage-bar flow-bar"><i id="flowBlobBar"></i></span>
+                <label class="flow-edit">手填 <input id="flowBlobInput" type="number" min="0" step="0.1" inputmode="decimal" placeholder="GB"></label>
+              </div>
+            </div>
+            <div class="flow-note">自动值只统计这台手机本月的播放/下载/上传，不含其他设备；手填以 EdgeOne 控制台「用量统计」为准，留空即用自动值。每月 1 日自动清零。</div>
+          </div>
+        </div>
+        <div class="set-panel hidden" id="setLocal">
+          <div class="local-hero">
+            <button class="primary-btn" id="importBtn">＋ 导入本地歌曲</button>
+            <input type="file" id="fileInput" accept="audio/*" multiple hidden>
+            <p class="hint">点上面按钮选择手机里的音频文件，导入后直接进「本地」列表，点一下就能听。<b>不会自动建歌单，也不会上传服务器</b>。</p>
+          </div>
+        </div>
+        <div class="set-panel hidden" id="setBase">
+          <div class="src-title">搜索音源（点一下即切换）</div>
+          <div class="src-grid" id="srcGrid">
+            <button class="src-btn" data-src="auto"><b>自动</b><small>网易云优先，搜不到自动切换</small></button>
+            <button class="src-btn" data-src="netease"><b>网易云</b><small>默认音源</small></button>
+            <button class="src-btn" data-src="kugou"><b>酷狗</b><small>酷狗音乐</small></button>
+            <button class="src-btn" data-src="qq"><b>QQ音乐</b><small>QQ 音乐</small></button>
+            <button class="src-btn" data-src="kuwo"><b>酷我</b><small>酷我音乐</small></button>
+          </div>
+          <div class="tip src-tip">「自动」模式先用网易云搜，搜不到会自动依次尝试酷狗、QQ音乐、酷我。想固定某个平台就直接点它。音源只影响「搜索」和搜索结果的播放/下载，本地和云端歌曲不受影响。</div>
+          <hr class="modal-hr">
+          <div class="src-title">播放音质（仅对在线歌曲生效，点一下即切换）</div>
+          <div class="q-grid" id="qualityGrid">
+            <button class="q-btn auto-q" data-level="auto"><b>自动最高（推荐）</b><small>优先最高可用音质，没有就自动降级，不用手动选</small></button>
+            <button class="q-btn" data-level="standard"><b>标准</b><small>128k MP3 · 省流量</small></button>
+            <button class="q-btn" data-level="exhigh"><b>较高</b><small>320k MP3</small></button>
+            <button class="q-btn" data-level="lossless"><b>极高</b><small>FLAC 无损</small></button>
+            <button class="q-btn" data-level="hires"><b>无损</b><small>Hi-Res 高解析</small></button>
+          </div>
+          <div class="tip src-tip">默认「自动最高」，播放和下载都不用选；想省流量可手动锁定某一档。点一下立即对当前在线歌生效（保留播放进度），播放页歌名下方也能直接切换。云端歌曲和本地歌曲不受影响；锁定档位没版权时自动回退标准档，播放页显示实际生效档位。</div>
+          <hr class="modal-hr">
+          <label>接口代理地址（留空=使用当前站点自带接口）</label>
+          <input id="apiInput" placeholder="例如 https://xxx.edgeone.cool">
+          <div class="api-presets-title">常用代理地址（点一下即填入，可存多个随时切换）</div>
+          <div class="api-presets" id="apiPresets"></div>
+          <div class="tip">默认用当前站点自带接口即可。搜索/播放失效时，可切换到你自己的接口地址（部署了本播放器接口的站点域名，不带 /api 后缀）。本地歌曲和云端歌曲播放不依赖它。</div>
+        </div>
+        <div class="set-panel hidden" id="setApp">
+          <div class="app-tip">网址 <b>https://YOUR_DOMAIN.example</b>。先用浏览器打开，再按下面步骤添加到手机桌面；以后<b>从桌面图标进入</b>，才会像 APP 一样全屏播放、切回来自动接着播。</div>
+          <details class="os-guide" open>
+            <summary><span class="os-tag">iPhone</span>苹果手机（Safari）</summary>
+            <ol>
+              <li>用 <b>Safari</b> 打开 <b>https://YOUR_DOMAIN.example</b>（微信里打不开，先点「···」→ 在浏览器打开）。</li>
+              <li>点屏幕<b>底部中间的分享按钮</b>（方框里箭头向上）。</li>
+              <li>菜单往下滑到底，点 <b>添加到主屏幕</b>。</li>
+              <li>名称确认是<b>口袋音乐</b>，点右上角 <b>添加</b>。</li>
+              <li>回桌面点新图标打开，以后都从这个图标进。</li>
+            </ol>
+            <div class="os-note">苹果手机只有 Safari 能添加，Chrome、微信都不行。</div>
+          </details>
+          <details class="os-guide">
+            <summary><span class="os-tag gray">安卓</span>安卓手机（Chrome / 自带浏览器）</summary>
+            <ol>
+              <li>用 <b>Chrome</b> 或手机自带浏览器打开 <b>https://YOUR_DOMAIN.example</b>。</li>
+              <li>点右上角 <b>⋮</b> 菜单。</li>
+              <li>找到 <b>添加到主屏幕</b>（有的叫「安装应用」「添加到桌面」），点它。</li>
+              <li>确认名称<b>口袋音乐</b>，点 <b>添加 / 安装</b>。</li>
+              <li>桌面出现图标后，从这个图标打开。</li>
+            </ol>
+            <div class="os-note">找不到选项时，在菜单的「更多工具」里找；不同品牌手机叫法略有不同。</div>
+          </details>
+          <details class="os-guide">
+            <summary><span class="os-tag gray">鸿蒙</span>华为 / 鸿蒙（华为浏览器）</summary>
+            <ol>
+              <li>用<b>华为浏览器</b>打开 <b>https://YOUR_DOMAIN.example</b>。</li>
+              <li><b>HarmonyOS 5 以下</b>：点浏览器右下角 <b>⋮ / 四个点</b> → <b>添加至</b> → <b>桌面</b>。</li>
+              <li><b>HarmonyOS 5 及以上</b>：点浏览器底部右下角 <b>四个点</b> → <b>添加至桌面</b>。</li>
+              <li>确认名称<b>口袋音乐</b>，点 <b>添加</b>，回桌面从新图标打开。</li>
+            </ol>
+            <div class="os-note">图标带蓝色小闪电是正常现象（网页支持 PWA）。没有这个选项就先把华为浏览器升级到最新版。</div>
+          </details>
+          <a class="os-link" id="guideOpenBtn" href="guide.html">打开图文说明 →</a>
+        </div>
+        <div class="actions">
+          <button class="ok" id="settingsSave">保存</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 迷你播放条 -->
+  <div id="mini" class="mini hidden">
+    <div class="mini-info" id="miniInfo">
+      <div class="t" id="miniTitle">未在播放</div>
+      <div class="a" id="miniArtist"></div>
+    </div>
+    <button id="miniLyric" class="mini-mode" title="显示歌词">词</button>
+    <button id="miniRepeat" class="mini-mode" title="循环模式">🔁</button>
+    <button id="miniPlay" class="mini-play">▶</button>
+    <button id="miniNext">⏭</button>
+  </div>
+
+  <!-- 全屏播放器 -->
+  <div id="player" class="player hidden">
+    <div class="top">
+      <button class="close" id="playerClose">⌄</button>
+      <div class="ttl note-entry" id="playerTitle" title="点开词曲全解">词曲全解</div>
+      <button class="top-tool" id="lyricChangeBtn" title="换歌词 / 校正">换词</button>
+    </div>
+    <div class="stage">
+      <div class="cover" id="playerCover">♪</div>
+      <div class="meta">
+        <div class="ti" id="playerTi">—</div>
+        <div class="ar" id="playerAr"></div>
+        <div class="q-bar hidden" id="qualityBar">
+          <span class="qb-label">音质</span>
+          <button class="qb-btn" data-level="auto" type="button">自动</button>
+          <button class="qb-btn" data-level="standard" type="button">标准</button>
+          <button class="qb-btn" data-level="exhigh" type="button">较高</button>
+          <button class="qb-btn" data-level="lossless" type="button">极高</button>
+          <button class="qb-btn" data-level="hires" type="button">无损</button>
+          <span class="q-badge hidden" id="qualityBadge"></span>
+        </div>
+      </div>
+      <div class="lyric" id="lyricBox"></div>
+    </div>
+    <div class="controls">
+      <div class="seek">
+        <span id="curTime">0:00</span>
+        <input type="range" id="seek" min="0" max="1000" value="0">
+        <span id="durTime">0:00</span>
+      </div>
+      <!-- 歌词对齐：点左下「歌词对齐」就地向右侧展开，不遮歌词 -->
+      <div class="lyric-adjust hidden" id="lyricAdjust">
+        <span class="la-label">歌词对齐±2分</span>
+        <button class="la-btn" id="lyricMinus" title="歌词提前 0.5 秒">−</button>
+        <input type="range" id="lyricOffset" min="-120" max="120" step="0.5" value="0">
+        <button class="la-btn" id="lyricPlus" title="歌词延后 0.5 秒">＋</button>
+        <span class="la-val" id="lyricOffsetVal">0s</span>
+        <button class="la-reset" id="lyricOffsetReset">复位</button>
+        <button class="la-close" id="lyricAlignClose" title="收起">×</button>
+      </div>
+      <div class="tip lyric-align-empty hidden" id="lyricAlignEmpty">当前歌曲暂无歌词，先点顶栏「换词」找歌词。</div>
+      <!-- 好友从分享链接进来：微信内直接播放，同时给一个跳原站完整播放页的入口 -->
+      <button id="shareOriginBtn" class="share-origin-btn hidden" type="button">在口袋音乐打开完整版 →</button>
+      <div class="btns">
+        <button id="lyricAlignBtn" class="side-btn" title="歌词对齐">歌词对齐</button>
+        <button id="prevBtn" title="上一首">⏮</button>
+        <button class="pp" id="playPause" title="播放/暂停">▶</button>
+        <button id="nextBtn" title="下一首">⏭</button>
+        <button id="modeBtn" class="side-btn" title="点一下切换循环方式">单曲循环</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手动找歌词弹层 -->
+  <div id="lyricMask" class="modal-mask hidden">
+    <div class="modal">
+      <h3>手动找歌词</h3>
+      <div class="search-box">
+        <input id="lyricQ" type="search" placeholder="输入歌名 / 歌手搜索" enterkeyhint="search">
+        <button id="lyricGo">搜索</button>
+      </div>
+      <div class="tip">搜索结果里点一条即为当前歌曲绑定歌词，绑定后永久保存在这台设备。</div>
+      <div id="lyricResults" class="lyric-results"></div>
+      <div class="actions">
+        <button class="cancel" id="lyricCancel">关闭</button>
+        <button class="ok hidden" id="lyricUnbind">清除绑定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 加歌单弹层 -->
+  <div id="sheetMask" class="sheet-mask hidden">
+    <div class="sheet" id="sheet">
+      <h3>添加到歌单</h3>
+      <div id="sheetList"></div>
+      <div class="row add-new" id="sheetNew"><span class="row-num">＋</span><span class="nm">新建歌单并添加</span></div>
+    </div>
+  </div>
+
+  <!-- 云端歌曲：手动指定分类弹层 -->
+  <div id="cloudCatMask" class="sheet-mask hidden">
+    <div class="sheet" id="cloudCatSheet">
+      <h3>设置歌曲分类</h3>
+      <div id="cloudCatSong" class="ccm-song"></div>
+      <div id="cloudCatOpts"></div>
+    </div>
+  </div>
+
+  <!-- 音乐视频全屏刷视频层 -->
+  <div id="videoFeed" class="video-feed hidden">
+    <div class="vf-top">
+      <button id="vfClose" class="vf-btn" aria-label="关闭">✕</button>
+      <span class="vf-title">音乐视频</span>
+      <span id="vfCount" class="vf-count"></span>
+    </div>
+    <div class="vf-search-wrap">
+      <div class="vf-searchbar">
+        <input id="vfSearchInput" type="search" placeholder="搜索 MV / 歌手…" autocomplete="off" enterkeyhint="search" data-no-back />
+        <button id="vfSearchBtn" class="vf-btn">搜索</button>
+        <button id="vfRefreshBtn" class="vf-btn">换一批</button>
+      </div>
+      <div id="vfSuggest" class="vf-suggest hidden"></div>
+    </div>
+    <div id="vfSearchTip" class="vf-search-tip hidden"><span id="vfTipLabel">正在看搜索结果：</span><b id="vfSearchWord"></b><button id="vfResetBtn">返回推荐</button></div>
+    <div id="vfCenter" class="vf-center"><div class="vf-tap">点一下开始播放</div></div>
+    <button id="vfMute" class="vf-mute" aria-label="声音">🔊</button>
+    <div class="vf-info">
+      <div id="vfName" class="vf-name"></div>
+      <div id="vfAuthor" class="vf-author"></div>
+    </div>
+    <div id="vfLoading" class="vf-loading hidden">加载中…</div>
+  </div>
+
+  <!-- 有声小说：搜索 + 分类 + 前30名（完结优先）+ 在线收听 -->
+  <div id="audioBookLayer" class="ab-layer hidden">
+    <!-- 顶栏独立于 abBrowse：切到「文字小说」时 abBrowse 会隐藏，
+         标签栏必须常驻，否则用户看不到「有声小说」入口、这页就回不去了 -->
+    <div class="ab-top">
+      <!-- 有声小说 / 文字小说 双标签；关闭入口统一交给底部 TAB，不再放 ✕ -->
+      <div id="abKindTabs" class="dr-tabs">
+        <button class="dr-tab active" data-ab-kind="audio" type="button">有声小说</button>
+        <button class="dr-tab" data-ab-kind="text" type="button">在线书城</button>
+      </div>
+      <button id="abCatBtn" class="ab-catbtn" type="button">📚 分类</button>
+      <!-- 文字小说专用分类：与有声小说分类互斥，只在该标签下显示 -->
+      <button id="txCatBtn" class="ab-catbtn hidden" type="button">📖 分类</button>
+    </div>
+    <div id="abBrowse">
+      <div class="ab-search-wrap">
+        <div class="ab-searchbar">
+          <input id="abSearchInput" type="search" placeholder="搜索书名 / 主播 / 题材…" autocomplete="off" enterkeyhint="search" data-no-back />
+          <button id="abSearchBtn" class="ab-btn">搜索</button>
+        </div>
+        <div id="abSuggest" class="ab-suggest hidden"></div>
+      </div>
+      <div id="abTopicBar" class="ab-topicbar"></div>
+      <div class="ab-status-row">
+        <span id="abStatus" class="ab-status"></span>
+        <button id="abResumeBtn" class="ab-resume-entry hidden" type="button"></button>
+      </div>
+      <div id="abList" class="ab-list"></div>
+      <div id="abNextWrap" class="ab-next-wrap hidden">
+        <button id="abNextBtn" class="ab-next-btn" type="button">⬇ 下 30 部</button>
+        <div id="abNextEnd" class="ab-next-end hidden">— 已全部加载 —</div>
+      </div>
+      <div id="abLoading" class="ab-loading hidden">加载中…</div>
+    </div>
+
+    <!-- 文字小说：点标签直接进在线书城；本地 TXT 能力保留，但不再放导入按钮/书架页 -->
+    <div id="txPane" class="tx-pane hidden">
+      <div id="txShelf" class="hidden">
+        <input id="txFileInput" type="file" accept=".txt,text/plain" multiple hidden>
+        <div id="txShelfList" class="tx-shelf-list"></div>
+      </div>
+
+      <!-- 在线书城：搜索 / 分类 → 目录 → 正文 -->
+      <div id="txOnline" class="tx-online hidden">
+        <div id="fqMallView">
+          <div class="fq-search-wrap">
+            <div class="fq-searchbar">
+              <input id="fqSearchInput" type="search" placeholder="搜书名 / 作者…" autocomplete="off" enterkeyhint="search" data-no-back>
+              <button id="fqSearchBtn" class="tx-btn primary" type="button">搜索</button>
+            </div>
+            <div id="fqSuggest" class="ab-suggest hidden" data-no-back></div>
+          </div>
+          <div id="fqTabs" class="fq-tabs"></div>
+          <div class="ab-status-row fq-status-row">
+            <span id="fqStatus" class="ab-status"></span>
+            <button id="fqRecentBtn" class="ab-resume-entry hidden" type="button"></button>
+          </div>
+          <div id="fqList" class="fq-list"></div>
+          <div id="fqLoading" class="tx-empty hidden">加载中…</div>
+          <div id="fqNextWrap" class="ab-next-wrap hidden">
+            <button id="fqNextBtn" class="ab-next-btn" type="button">⬇ 下 30 本</button>
+            <div id="fqNextEnd" class="ab-next-end hidden">无</div>
+          </div>
+        </div>
+        <div id="fqCatView" class="hidden">
+          <div class="tx-toolbar">
+            <button id="fqCatBackBtn" class="tx-btn" type="button">← 书城</button>
+            <span id="fqCatTitle" class="tx-tip"></span>
+          </div>
+          <div id="fqChapters" class="fq-chapters"></div>
+          <div id="fqCatNextWrap" class="ab-next-wrap hidden">
+            <button id="fqCatNextBtn" class="ab-next-btn" type="button">⬇ 下 50 章</button>
+          </div>
+        </div>
+        <div id="fqReadView" class="hidden" data-no-back>
+          <div class="tx-reader-top">
+            <button id="fqReadBackBtn" class="tx-btn" type="button">← 目录</button>
+            <span id="fqReadTitle" class="tx-book-title"></span>
+            <button id="fqFontMinus" class="tx-btn" type="button">A−</button>
+            <button id="fqFontPlus" class="tx-btn" type="button">A＋</button>
+          </div>
+          <div id="fqContent" class="tx-content"></div>
+          <div class="tx-reader-foot">
+            <button id="fqPrevBtn" class="tx-btn" type="button">← 上一章</button>
+            <button id="fqCatJumpBtn" class="tx-btn" type="button">目录</button>
+            <button id="fqNextChapterBtn" class="tx-btn" type="button">下一章 →</button>
+          </div>
+          <!-- 章节朗读浮动按键：只在阅读页内，随 #fqReadView 的 hidden 一起显隐 -->
+          <div id="fqTts" class="fq-tts hidden" data-no-back>
+            <button id="fqTtsVoice" class="fq-tts-voice" type="button" data-no-back>女声 ▾</button>
+            <button id="fqTtsPlay" class="fq-tts-play" type="button" data-no-back aria-label="朗读本章">▶</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="txReader" class="tx-reader hidden">
+        <div class="tx-reader-top">
+          <button id="txBackBtn" class="tx-btn" type="button">← 书架</button>
+          <span id="txBookTitle" class="tx-book-title"></span>
+          <button id="txFontMinus" class="tx-btn" type="button">A−</button>
+          <button id="txFontPlus" class="tx-btn" type="button">A＋</button>
+        </div>
+        <div id="txToc" class="tx-toc hidden"></div>
+        <div id="txContent" class="tx-content"></div>
+        <div class="tx-reader-foot">
+          <button id="txPrevBtn" class="tx-btn" type="button">← 上一章</button>
+          <button id="txTocBtn" class="tx-btn" type="button">目录</button>
+          <button id="txNextBtn" class="tx-btn" type="button">下一章 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全部分类弹窗：由顶栏「分类」按钮唤起，遮罩 + 居中面板，不再内联下拉 -->
+    <div id="abCatModal" class="ab-modal ab-cat-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span class="ab-modal-title">📚 全部分类</span>
+          <button id="abCatModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="abCats" class="ab-cat-panel"></div>
+      </div>
+    </div>
+
+    <!-- 文字小说分类弹窗：顶栏「📖 分类」唤起，书城频道 + 热门题材 -->
+    <div id="txCatModal" class="ab-modal ab-cat-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span class="ab-modal-title">📖 小说分类</span>
+          <span class="tx-cat-audio-tip">🎧 所有小说可听</span>
+          <button id="txCatModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="txCats" class="ab-cat-panel"></div>
+      </div>
+    </div>
+
+    <!-- 在线书城最近阅读弹窗：最多 30 本，点击可续读 -->
+    <div id="fqRecentModal" class="ab-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span id="fqRecentTitle" class="ab-modal-title">📖 最近阅读</span>
+          <button id="fqRecentClear" class="ab-modal-clear hidden" type="button">清空</button>
+          <button id="fqRecentClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="fqRecentList" class="ab-resume-box"></div>
+      </div>
+    </div>
+
+    <!-- 最近收听弹窗：由状态行右侧入口按钮唤起，不再常驻书单顶部 -->
+    <div id="abResumeModal" class="ab-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span id="abResumeModalTitle" class="ab-modal-title">🎧 最近收听</span>
+          <button id="abResumeModalClear" class="ab-modal-clear hidden" type="button">清空</button>
+          <button id="abResumeModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="abResumeBox" class="ab-resume-box"></div>
+      </div>
+    </div>
+
+    <!-- 收听页：独立音源、自动下一集、断点续播 -->
+    <div id="abPlayerView" class="ab-player hidden">
+      <div class="ab-pv-top">
+        <button id="abPvBack" class="ab-btn" type="button">← 书单</button>
+        <span class="ab-pv-title">正在收听</span>
+      </div>
+      <div class="ab-pv-book">
+        <img id="abPvCover" class="ab-pv-cover" alt="" src="">
+        <div class="ab-pv-meta">
+          <div id="abPvTitle" class="ab-pv-name"></div>
+          <div id="abPvAuthor" class="ab-pv-sub"></div>
+          <div id="abPvBadge" class="ab-pv-badge"></div>
+        </div>
+      </div>
+      <div id="abPvEp" class="ab-pv-ep">—</div>
+      <div id="abPvStatus" class="ab-pv-status">准备中…</div>
+      <div class="ab-pv-seek">
+        <input id="abSeek" type="range" min="0" max="1000" value="0">
+        <div class="ab-pv-time"><span id="abCurTime">0:00</span><span id="abDur">0:00</span></div>
+      </div>
+      <div class="ab-pv-ctrl">
+        <button id="abPrev" class="ab-ctrl" type="button">⏮ 上一集</button>
+        <button id="abPlay" class="ab-ctrl main" type="button">▶ 播放</button>
+        <button id="abNext" class="ab-ctrl" type="button">下一集 ⏭</button>
+      </div>
+      <div class="ab-pv-eps-head">选集 <span id="abEpCount"></span></div>
+      <div id="abEpList" class="ab-pv-eps"></div>
+      <button id="abEpMore" class="ab-ep-more hidden" type="button">加载更多集</button>
+    </div>
+  </div>
+
+  <!-- 免费短剧：搜索 + 分类 + 每类30部（完结优先）+ 在线播放 + 观看记忆
+       video 元素完全由 JS 动态创建/插拔，HTML 里不写静态标签，避免 QQ 浏览器嗅探球残留 -->
+  <div id="dramaLayer" class="ab-layer hidden">
+    <div id="drBrowse">
+      <div class="ab-top">
+        <!-- 免费短剧 / 音乐视频 / 电影 三标签；关闭入口统一交给底部 TAB，不再放 ✕ -->
+        <div class="dr-tabs" id="drTabs">
+          <button class="dr-tab active" data-dr-tab="drama" type="button">免费短剧</button>
+          <button class="dr-tab" data-dr-tab="video" type="button">音乐视频</button>
+          <button class="dr-tab" data-dr-tab="movie" type="button">电影剧集</button>
+        </div>
+        <button id="drCatBtn" class="ab-catbtn" type="button">🎬 分类</button>
+      </div>
+      <div id="drShortsPane">
+      <div class="ab-search-wrap">
+        <div class="ab-searchbar">
+          <input id="drSearchInput" type="search" placeholder="搜索片名 / 题材…" autocomplete="off" enterkeyhint="search" data-no-back />
+          <button id="drSrcBtn" class="dr-src-btn" type="button" title="切换短剧资源">非凡 ▾</button>
+          <button id="drSearchBtn" class="ab-btn">搜索</button>
+        </div>
+        <div id="drSrcMenu" class="dr-src-menu hidden"></div>
+        <div id="drSuggest" class="ab-suggest hidden"></div>
+      </div>
+      <div id="drTopicBar" class="ab-topicbar"></div>
+      <div class="ab-status-row">
+        <span id="drStatus" class="ab-status"></span>
+        <button id="drResumeBtn" class="ab-resume-entry hidden" type="button"></button>
+      </div>
+      <div id="drList" class="ab-list"></div>
+      <div id="drNextWrap" class="ab-next-wrap hidden">
+        <button id="drNextBtn" class="ab-next-btn" type="button">⬇ 下 30 部</button>
+        <div id="drNextEnd" class="ab-next-end hidden">— 已全部加载 —</div>
+      </div>
+      <div id="drLoading" class="ab-loading hidden">加载中…</div>
+      </div><!-- /drShortsPane -->
+
+      <!-- 电影：公版正片列表 + 粘贴添加（与短剧内容互斥，drTabs 常驻） -->
+      <div id="moviePane" class="movie-pane hidden">
+        <div class="mp-paste-wrap">
+          <input id="mpInput" type="text" placeholder="粘贴网易vid或mp4/m3u8直链添加" autocomplete="off" data-no-back />
+          <button id="mpAddBtn" class="mp-add-btn" type="button">＋ 添加</button>
+        </div>
+        <div id="mpTip" class="mp-tip">公版经典正片 · 点卡片直接播放</div>
+        <div id="mpList" class="mp-list"></div>
+      </div>
+    </div>
+
+    <!-- 视频页分类弹窗：免费短剧题材 + 音乐视频分类，由顶栏「分类」按钮唤起 -->
+    <div id="drCatModal" class="ab-modal ab-cat-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span id="drCatModalTitle" class="ab-modal-title">🎬 短剧题材分类</span>
+          <button id="drCatFullBtn" class="ab-modal-full hidden" type="button">📋 完整分类表</button>
+          <button id="drCatModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="drCatKindTabs" class="dr-cat-kind-tabs"></div>
+        <div id="drCatSrcTabs" class="dr-cat-src-tabs"></div>
+        <div id="drCats" class="ab-cat-panel"></div>
+        <div id="drCatCount" class="dr-cat-count hidden"></div>
+      </div>
+    </div>
+
+    <!-- 最近观看弹窗：由状态行右侧入口按钮唤起，不再常驻剧单顶部 -->
+    <div id="drResumeModal" class="ab-modal hidden">
+      <div class="ab-modal-mask"></div>
+      <div class="ab-modal-panel">
+        <div class="ab-modal-top">
+          <span id="drResumeModalTitle" class="ab-modal-title">🎬 最近观看</span>
+          <button id="drResumeModalClear" class="ab-modal-clear hidden" type="button">清空</button>
+          <button id="drResumeModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div id="drResumeBox" class="ab-resume-box"></div>
+      </div>
+    </div>
+
+    <!-- 播放页：hls.js 播 m3u8、自动下一集、断点续播 -->
+    <div id="drPlayerView" class="ab-player dr-immersive hidden">
+      <div class="ab-pv-top">
+        <button id="drPvBack" class="ab-btn" type="button">← 剧单</button>
+        <span id="drImmTitle" class="dr-imm-title">免费短剧</span>
+        <button id="drEpBtn" class="dr-imm-epbtn" type="button">☰ 选集</button>
+      </div>
+      <div id="drVideoBox" class="dr-video-wrap" data-no-back>
+        <div id="drVideoTip" class="dr-video-tip">准备播放…</div>
+        <!-- 方案 B：手势层铺满整层，浮层控件 z-index 更高，点控件不会被抢 -->
+        <div id="drGesture" class="dr-gesture"></div>
+        <div id="drSwipeHint" class="dr-swipe-hint hidden"></div>
+        <div id="drEpFlash" class="dr-ep-flash hidden"></div>
+      </div>
+      <div class="ab-pv-book">
+        <img id="drPvCover" class="ab-pv-cover" alt="" src="">
+        <div class="ab-pv-meta">
+          <div id="drPvTitle" class="ab-pv-name"></div>
+          <div id="drPvSub" class="ab-pv-sub"></div>
+          <div id="drPvBadge" class="ab-pv-badge"></div>
+        </div>
+      </div>
+      <div id="drPvEp" class="ab-pv-ep">—</div>
+      <div id="drPvStatus" class="ab-pv-status">准备中…</div>
+      <div class="ab-pv-seek">
+        <input id="drSeek" type="range" min="0" max="1000" value="0">
+        <div class="ab-pv-time"><span id="drCurTime">0:00</span><span id="drDur">0:00</span></div>
+      </div>
+      <div class="ab-pv-ctrl">
+        <button id="drPrev" class="ab-ctrl" type="button">⏮ 上一集</button>
+        <button id="drPlay" class="ab-ctrl main" type="button">▶ 播放</button>
+        <button id="drNext" class="ab-ctrl" type="button">下一集 ⏭</button>
+        <button id="drRate" class="dr-imm-rate" type="button">1.0x</button>
+      </div>
+      <div id="drEpDrawer" class="dr-ep-drawer">
+        <div class="ab-pv-eps-head">选集 <span id="drEpCount"></span>
+          <button id="drEpClose" class="dr-ep-close" type="button">✕ 收起</button>
+        </div>
+        <div id="drEpRanges" class="dr-ep-ranges"></div>
+        <div id="drEpList" class="ab-pv-eps"></div>
+      </div>
+    </div>
+
+    <!-- 电影全屏播放：mp4 直链 + 原生 video，动态插拔 -->
+    <div id="moviePlayer" class="movie-player hidden">
+      <div class="mp-top">
+        <button id="mpBack" class="mp-btn" type="button">← 返回</button>
+        <span id="mpTitle" class="mp-title">电影</span>
+        <button id="mpDel" class="mp-btn hidden" type="button">删除</button>
+      </div>
+      <div id="mpVideoBox" class="mp-videobox"></div>
+      <div id="mpMeta" class="mp-meta"></div>
+    </div>
+  </div>
+
+  <!-- 完整分类表：站内单独打开的一页（不是弹窗），不改 URL / 不新开标签 / 不跳出网站。
+       195 个分类全覆盖，按年份·语言·地区分维度，每类前 500 部实时片单，点条目直接播放。 -->
+  <div id="mvCatalogLayer" class="mvcat-layer hidden" data-no-back>
+    <div class="mvcat-top">
+      <button id="mvcatBack" class="mvcat-btn" type="button">← 返回</button>
+      <span class="mvcat-title">📋 完整分类表</span>
+      <button id="mvcatReload" class="mvcat-btn" type="button" title="重新读取上游分类">↻</button>
+    </div>
+    <div class="mvcat-bar">
+      <div id="mvcatSrcTabs" class="mvcat-src-tabs"></div>
+      <div id="mvcatDimTabs" class="mvcat-dim-tabs"></div>
+      <input id="mvcatFilter" type="search" placeholder="筛选分类名…" autocomplete="off" data-no-back />
+    </div>
+    <div id="mvcatStatus" class="mvcat-status"></div>
+    <div id="mvcatHome" class="mvcat-home"></div>
+    <div id="mvcatListPane" class="mvcat-listpane hidden">
+      <div class="mvcat-lp-head">
+        <button id="mvcatLpBack" class="mvcat-btn" type="button">← 分类表</button>
+        <span id="mvcatLpTitle" class="mvcat-lp-title"></span>
+      </div>
+      <div id="mvcatLpMeta" class="mvcat-lp-meta"></div>
+      <div id="mvcatItems" class="mvcat-items"></div>
+      <div class="mvcat-next-wrap">
+        <button id="mvcatMore" class="mvcat-more hidden" type="button">⬇ 再加载 50 部</button>
+        <div id="mvcatEnd" class="mvcat-end hidden"></div>
+      </div>
+      <div id="mvcatLoading" class="mvcat-loading hidden">加载中…</div>
+    </div>
+  </div>
+
+  <!-- 应用内图文说明层：不新开标签、不离开播放器 -->
+  <div id="guideLayer" class="guide-layer hidden">
+    <div class="guide-bar">
+      <button id="guideClose" type="button">← 返回口袋音乐</button>
+      <span>添加到主屏幕说明</span>
+    </div>
+    <iframe id="guideFrame" title="添加到主屏幕说明" src="about:blank"></iframe>
+  </div>
+
+  <!-- 榜单分类弹窗：仅搜索页顶栏「分类」按钮唤起，遮罩 + 居中面板。
+       音乐视频 / 有声小说 / 免费短剧 已各有专属入口（底部 TAB、短剧层双标签及其分类弹窗），
+       此处只保留音乐榜单，不再放重复的类型切换标签。 -->
+  <div id="homeCatModal" class="ab-modal home-cat-modal hidden">
+    <div class="ab-modal-mask"></div>
+    <div class="ab-modal-panel">
+      <div class="ab-modal-top">
+        <span class="ab-modal-title">🎵 榜单分类</span>
+        <button id="homeCatModalClose" class="ab-modal-x" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div id="hcBody" class="hc-body"></div>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <button class="tab active" data-view="cloud"><span class="ic">☁</span>云端</button>
+    <button class="tab" data-view="local"><span class="ic">📁</span>本地</button>
+    <button class="tab" data-view="search"><span class="ic">🔍</span>搜索</button>
+    <button class="tab" data-view="playlists"><span class="ic">📃</span>歌单</button>
+    <button class="tab" data-view="ab"><span class="ic">📚</span>小说</button>
+    <button class="tab" data-view="dr"><span class="ic">🎞</span>视频</button>
+    <button class="tab" data-view="settings"><span class="ic">⚙</span>设置</button>
+  </nav>
+
+  <audio id="audio" playsinline preload="metadata"></audio>
+  <audio id="abAudio" playsinline preload="metadata"></audio>
+  <script src="hls.min.js"></script>
+  <!-- 词曲全解：播放页顶部标题点开；正文仅管理解锁后可编辑，任何人可评论 -->
+  <div id="noteLayer" class="note-layer hidden">
+    <div class="note-bar">
+      <button id="noteClose" type="button">← 返回播放</button>
+      <span class="note-bar-t">词曲全解</span>
+      <button id="noteEditBtn" class="note-edit hidden" type="button">✎ 编辑</button>
+    </div>
+    <div class="note-scroll">
+      <div class="note-song" id="noteSong">—</div>
+      <div class="note-body" id="noteBody"></div>
+      <div class="note-editor hidden" id="noteEditor">
+        <textarea id="noteText" placeholder="写下这首歌的词曲全解…"></textarea>
+        <div class="note-editor-btns">
+          <button id="noteCancel" class="ghost-btn" type="button">取消</button>
+          <button id="noteSave" class="primary-btn" type="button">保存</button>
+        </div>
+      </div>
+      <div class="note-auto" id="noteAuto"></div>
+      <div class="note-cmt-head">评论 <span id="noteCmtCount">0</span></div>
+      <div id="noteCmtList" class="note-cmt-list"></div>
+      <div class="note-cmt-form">
+        <input id="noteNick" type="text" maxlength="20" placeholder="昵称（选填）" autocomplete="off">
+        <textarea id="noteCmtText" maxlength="500" placeholder="说点什么…"></textarea>
+        <button id="noteCmtSend" class="primary-btn" type="button">发表评论</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 分享引导：微信内不能由代码弹出选好友面板，只能引导点右上角 ··· -->
+  <div id="shareGuide" class="share-guide hidden">
+    <div class="sg-card">
+      <div class="sg-title">分享「<span id="sgSong">—</span>」</div>
+      <div class="sg-body">
+        <div class="sg-step">1</div>
+        <div class="sg-txt">点右上角 <b>···</b> 按钮</div>
+        <div class="sg-arrow">↗</div>
+      </div>
+      <div class="sg-body">
+        <div class="sg-step">2</div>
+        <div class="sg-txt">选 <b>发送给朋友</b>，挑好友即可</div>
+      </div>
+      <div class="sg-text" id="sgText">—</div>
+      <div class="sg-note">复制上面文字，粘贴到微信发给好友；好友点链接即可收听</div>
+      <button id="sgCopy" class="sg-copy" type="button">复制分享文字</button>
+      <button id="sgClose" class="sg-close" type="button">关闭</button>
+    </div>
+  </div>
+
+  <!-- 下载音质选择：点 ⬇ 弹出，只影响这一次下载 -->
+  <div id="dlMask" class="modal-mask hidden">
+    <div class="modal">
+      <h3>选择下载音质</h3>
+      <div class="tip" id="dlSongName">—</div>
+      <div class="q-grid" id="dlQualityGrid" style="margin-top:12px;">
+        <button class="q-btn auto-q" data-level="auto" type="button"><b>自动最高（推荐）</b><small>优先最高可用音质，没有就自动降级</small></button>
+        <button class="q-btn" data-level="standard" type="button"><b>标准</b><small>128k MP3 · 省流量</small></button>
+        <button class="q-btn" data-level="exhigh" type="button"><b>较高</b><small>320k MP3</small></button>
+        <button class="q-btn" data-level="lossless" type="button"><b>极高</b><small>FLAC 无损</small></button>
+        <button class="q-btn" data-level="hires" type="button"><b>无损</b><small>Hi-Res 高解析</small></button>
+      </div>
+      <div class="actions">
+        <button class="cancel" id="dlCancel" type="button">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
