@@ -23,6 +23,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // 代理接口永远走网络，不缓存
   if (url.pathname.startsWith('/api/')) return;
+  // 云打卡是独立站点（自带 tc-v* 缓存），主站不接管，避免两套 SW 缓存互相清理
+  if (url.pathname.indexOf('/checkin/') === 0) return;
   if (e.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return; // 跨域资源（如网易云封面）走浏览器默认，不拦截
   e.respondWith(

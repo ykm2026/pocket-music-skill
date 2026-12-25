@@ -199,10 +199,12 @@ button{font-family:inherit;}
 
 /* 最近播放卡片 */
 .recent-card{display:flex; align-items:center; gap:12px; background:var(--panel); border-radius:14px;
-  padding:12px 14px; margin:6px 2px 14px; cursor:pointer; position:relative;}
+  padding:12px 14px; margin:6px 2px 8px; cursor:pointer; position:relative;}
 .recent-card:active{background:var(--panel2);}
 .recent-card .pic{width:46px; height:46px; border-radius:10px; flex:none;
   background:linear-gradient(135deg,#3aa76d,#7ee0a8); display:flex; align-items:center; justify-content:center; font-size:20px;}
+.fav-card .pic{background:linear-gradient(135deg,#e0526f,#ff9aa8); color:#fff;}
+.fav-row .row-num{color:#e0526f; font-size:16px;}
 .recent-card .meta{flex:1; min-width:0;}
 .recent-card .nm{font-size:14px; font-weight:600;}
 .recent-card .cnt{font-size:12px; color:var(--sub); margin-top:3px;}
@@ -281,6 +283,16 @@ body.nav-hidden .tabs{display:none;}
 .player .top-tool{border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.08);
   color:#fff; border-radius:14px; padding:5px 10px; font-size:12px; cursor:pointer; width:auto;}
 .player .top-tool:active{background:rgba(255,255,255,.2);}
+.player .top-tool.on{border-color:#7fb0ff; background:rgba(127,176,255,.24);}
+.player .sleep-menu{position:absolute; top:52px; right:14px; z-index:30; background:rgba(28,30,40,.96); border:1px solid rgba(255,255,255,.2);
+  border-radius:12px; padding:10px; width:190px; box-shadow:0 8px 28px rgba(0,0,0,.45);}
+.player .sleep-menu.hidden{display:none;}
+.sleep-menu .sm-title{font-size:12px; color:rgba(255,255,255,.65); margin:2px 0 8px;}
+.sleep-menu .sm-grid{display:grid; grid-template-columns:1fr 1fr; gap:6px;}
+.sleep-menu .sm-btn{border:1px solid rgba(255,255,255,.22); background:rgba(255,255,255,.08); color:#fff;
+  border-radius:8px; padding:7px 4px; font-size:12px; cursor:pointer;}
+.sleep-menu .sm-btn.on{border-color:#7fb0ff; background:rgba(127,176,255,.24); font-weight:600;}
+.sleep-menu .sm-btn:active{background:rgba(255,255,255,.2);}
 .player .share-origin-btn{display:block; width:100%; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.1);
   color:#fff; border-radius:10px; padding:9px; font-size:13px; margin:8px 0 2px; cursor:pointer;}
 .player .share-origin-btn.hidden{display:none;}
@@ -352,6 +364,12 @@ body.nav-hidden .tabs{display:none;}
 .set-tabs{display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap;}
 .set-tab{flex:1 1 auto; min-width:60px; border:1px solid var(--line); background:var(--panel2); color:var(--sub);
   border-radius:10px; padding:9px 4px; font-size:13px; cursor:pointer;}
+/* 云打卡：简单说明 + 跳转链接 */
+.checkin-intro{background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:16px;}
+.checkin-intro h3{margin:0 0 8px; font-size:15px; color:var(--text);}
+.checkin-intro p{margin:0 0 14px; font-size:12.5px; color:var(--sub); line-height:1.7;}
+.checkin-go{display:block; text-align:center; background:var(--brand); color:#fff; text-decoration:none;
+  border-radius:10px; padding:11px; font-size:14px; font-weight:600;}
 .set-tab.active{border-color:var(--brand); color:var(--brand); background:transparent; font-weight:600;}
 .set-panel .local-hero{padding-top:0;}
 /* 设置APP：三大系统添加到桌面说明 */

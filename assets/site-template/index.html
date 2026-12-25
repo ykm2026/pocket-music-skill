@@ -212,7 +212,19 @@
     <div class="top">
       <button class="close" id="playerClose">⌄</button>
       <div class="ttl note-entry" id="playerTitle" title="点开词曲全解">词曲全解</div>
+      <button class="top-tool" id="sleepBtn" title="定时关闭">定时</button>
       <button class="top-tool" id="lyricChangeBtn" title="换歌词 / 校正">换词</button>
+    </div>
+    <div class="sleep-menu hidden" id="sleepMenu">
+      <div class="sm-title">定时关闭</div>
+      <div class="sm-grid">
+        <button class="sm-btn" data-min="0" type="button">不定时</button>
+        <button class="sm-btn" data-min="15" type="button">15 分钟</button>
+        <button class="sm-btn" data-min="30" type="button">30 分钟</button>
+        <button class="sm-btn" data-min="45" type="button">45 分钟</button>
+        <button class="sm-btn" data-min="60" type="button">60 分钟</button>
+        <button class="sm-btn" data-min="-1" type="button">播完当前曲</button>
+      </div>
     </div>
     <div class="stage">
       <div class="cover" id="playerCover">♪</div>

@@ -3251,26 +3251,142 @@ async function getSongUrl(id, title, artist, level) {
   return null;
 }
 
+/* ---------- 音源解析公共护栏：单步超时 / 时长比对 / 轻量可播探测 ----------
+   参考 AlgerMusicPlayer resolver.ts：候选必须「可播且时长与歌曲一致」才允许进入播放链路，
+   校验不过当场降级下一音源，绝不无条件取搜索第一条。 */
+const AUDIO_CHAIN_BUDGET_MS = 14000;
+const audioFailCache = new Map(); // key -> { ts }，失败音源短时跳过，避免反复打上游
+function withTimeout(p, ms) {
+  return Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms || 5000))
+  ]);
+}
+function durationOk(actualSec, expectedSec) {
+  if (!(expectedSec > 0) || !(actualSec > 0)) return true;
+  return Math.abs(actualSec - expectedSec) <= Math.max(10, expectedSec * 0.15);
+}
+/* Range 0-8191 轻量探测：拒绝 HTML/JSON 端点与失效链，并固定重定向后的最终音频地址 */
+async function probeAudioUrl(url, ms) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try {
+    const r = await fetchT(url, {
+      headers: Object.assign({}, UA, { Range: 'bytes=0-8191' })
+    }, ms || 4000);
+    if (!r.ok && r.status !== 206) return null;
+    const ct = r.headers.get('content-type') || '';
+    if (!isAudioCT(ct)) return null;
+    const cr = /bytes\s+\d+-\d+\/(\d+)/.exec(r.headers.get('content-range') || '');
+    const cl = parseInt(cr ? cr[1] : (r.headers.get('content-length') || '0'), 10) || 0;
+    if (r.body && r.body.cancel) { try { await r.body.cancel(); } catch (e) {} }
+    return { url: r.url || url, total: cl, ct: ct };
+  } catch (e) { return null; }
+}
+
 /* ---------- 兜底：用酷我搜索取 rid，再走可靠的 rid 直链 ----------
    注意：老的 kuwoGetUrl 过滤太严（伴奏/Live 等被剔除）常在云函数环境取不到，
-   这里改用 searchKuwo 宽松匹配，命中率更高。 */
+   这里改用 searchKuwo 匹配；歌名必须命中且时长一致，不再取 list[0]。 */
 function normTitle(s) {
   return (s || '').replace(/[（(].*$/, '').replace(/[\s\-_]/g, '').trim().toLowerCase();
 }
-async function fallbackKuwo(title, artist) {
+async function fallbackKuwo(title, artist, expectedSec) {
   if (!title) return null;
+  const nt = normTitle(title);
+  if (nt.length < 2) return null;
   const q = artist ? (title + ' ' + artist) : title;
   try {
-    const list = await searchKuwo(q, 20);
+    const list = await withTimeout(searchKuwo(q, 20), 5000);
     if (!list || !list.length) return null;
-    const nt = normTitle(title);
-    // 优先：歌名规范化相等；其次：歌名包含；最后：第一条
-    let hit = list.find(x => normTitle(x.title) === nt && (!artist || (x.artist || '').indexOf(artist.split(/[\/&]/)[0]) >= 0));
-    if (!hit) hit = list.find(x => normTitle(x.title) === nt);
-    if (!hit) hit = list.find(x => normTitle(x.title).indexOf(nt) >= 0 || nt.indexOf(normTitle(x.title)) >= 0);
-    if (!hit) hit = list[0];
-    if (hit && hit.id) return await fetchKwUrl(String(hit.id).replace('MUSIC_', ''));
+    const byName = list.filter(x => {
+      const nx = normTitle(x.title);
+      if (!nx || nx.length < 2) return false;
+      const exact = nx === nt;
+      const lo = Math.min(nx.length, nt.length), hi = Math.max(nx.length, nt.length);
+      const contains = lo >= 4 && lo / hi >= 0.6 && (nx.indexOf(nt) >= 0 || nt.indexOf(nx) >= 0);
+      return (exact || contains) && durationOk((x.duration || 0) / 1000, expectedSec);
+    });
+    if (!byName.length) return null;
+    let hit = byName.find(x => !artist || (x.artist || '').indexOf(artist.split(/[\/&]/)[0]) >= 0);
+    if (!hit) hit = byName[0];
+    if (!hit || !hit.id) return null;
+    return await withTimeout(fetchKwUrl(String(hit.id).replace('MUSIC_', '')), 5000);
   } catch (e) { /* ignore */ }
+  return null;
+}
+
+/* ---------- GD音乐台解灰兜底：歌名+歌手严格匹配，避免翻唱/同名歌货不对版 ----------
+   参考 AlgerMusicPlayer gdmusic.ts：types=search 依次试 netease / joox / tidal，
+   歌名与歌手均匹配后才调 types=url 取直链；仅在网易云直连取不到时使用。 */
+const GD_BASE = 'https://music-api.gdstudio.xyz/api.php';
+const GD_SOURCES = ['netease', 'joox']; // tidal 实测返回「source is not supported」
+const gdCache = new Map();
+function gdNorm(s) {
+  return String(s || '').replace(/[\s\-_·•&/,，、.()（）\[\]【】]/g, '').toLowerCase();
+}
+function gdNameMatch(a, b) {
+  const x = gdNorm(a), y = gdNorm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  // 包含匹配需足够长且比例接近，避免 "xyz" 之类短词命中无关歌曲
+  const lo = Math.min(x.length, y.length), hi = Math.max(x.length, y.length);
+  return lo >= 4 && lo / hi >= 0.6 && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0);
+}
+function gdLevelFromBr(br, url) {
+  const u = String(url || '');
+  const fmt = /\.flac(\?|$)/i.test(u) ? 'FLAC' : (/\.m4a|\.aac(\?|$)/i.test(u) ? 'AAC' : 'MP3');
+  if (/\.flac(\?|$)/i.test(u) || br >= 999) return { level: 'lossless', format: fmt };
+  if (br >= 320) return { level: 'exhigh', format: fmt };
+  return { level: 'standard', format: fmt };
+}
+async function gdMusicUrl(title, artist, level) {
+  if (!title) return null;
+  const lv = normLevel(level);
+  const key = gdNorm(title) + '|' + gdNorm(artist) + '|' + lv;
+  const c = gdCache.get(key);
+  if (c && Date.now() - c.ts < 5 * 60 * 1000) return c.info;
+  const q = artist ? (title + ' ' + artist) : title;
+  const wantBr = (lv === 'standard') ? '128' : (lv === 'exhigh' ? '320' : '999');
+  const artists = String(artist || '').split(/[\/&、,，]/).map(gdNorm).filter(Boolean);
+  for (const src of GD_SOURCES) {
+    try {
+      const surl = GD_BASE + '?types=search&source=' + src + '&name=' + encodeURIComponent(q) + '&count=5&pages=1';
+      const sr = await fetchT(surl, { headers: UA }, 4000);
+      if (!sr.ok) continue; // 上游 503 / Cloudflare 挑战页直接跳过
+      const list = await sr.json();
+      if (!Array.isArray(list) || !list.length) continue;
+      let hit = null, bestScore = 0;
+      for (const item of list) {
+        if (!item || !item.id) continue;
+        if (!gdNameMatch(title, item.name)) continue;
+        const ca = Array.isArray(item.artist) ? item.artist.join(' ') : String(item.artist || '');
+        let score = 2;
+        if (artists.length) {
+          const nca = gdNorm(ca);
+          if (!nca) score = 1;
+          else if (artists.some(a => nca.indexOf(a) >= 0 || a.indexOf(nca) >= 0)) score = 3;
+          else continue; // 歌手对不上 → 拒绝，避免货不对版
+        }
+        if (score > bestScore) { bestScore = score; hit = item; }
+      }
+      if (!hit) continue;
+      const trackSrc = hit.source || src;
+      for (const br of (wantBr === '999' ? ['999', '320'] : [wantBr])) {
+        try {
+          const uurl = GD_BASE + '?types=url&source=' + encodeURIComponent(trackSrc) +
+            '&id=' + encodeURIComponent(hit.id) + '&br=' + br;
+          const ur = await fetchT(uurl, { headers: UA }, 4000);
+          if (!ur.ok) continue;
+          const d = await ur.json();
+          if (!d || !/^https?:\/\//.test(d.url || '')) continue;
+          const kbps = parseInt(d.br, 10) || (br === '999' ? 320 : (parseInt(br, 10) || 320));
+          const mapped = gdLevelFromBr(kbps, d.url);
+          const info = { url: d.url, br: kbps * 1000, level: mapped.level, format: mapped.format, via: 'gd', gdSource: trackSrc };
+          gdCache.set(key, { ts: Date.now(), info });
+          return info;
+        } catch (e) { /* try next br */ }
+      }
+    } catch (e) { /* try next source */ }
+  }
   return null;
 }
 
@@ -3372,7 +3488,7 @@ function verifyToken(token, hash) {
   const expect = b64url(crypto.createHmac('sha256', hash).update('cloudadmin:' + exp).digest());
   return sig.length === expect.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect));
 }
-async function isAdmin(req) {
+async function isAdmin(req, context) {
   const t = req.headers.get('x-admin-token') || new URL(req.url).searchParams.get('at') || '';
   return verifyToken(t, await adminHash(context));
 }
@@ -4704,7 +4820,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
   'Access-Control-Allow-Headers': '*',
-  'Access-Control-Expose-Headers': 'X-Audio-Level, X-Audio-Bitrate, X-Audio-Format, X-Audio-Fallback'
+  'Access-Control-Expose-Headers': 'X-Audio-Level, X-Audio-Bitrate, X-Audio-Format, X-Audio-Fallback, X-Audio-Source, X-Audio-Attempts'
 };
 
 /* ---------------- 番茄免费小说 · 在线书源（/api/novel/*） ----------------
@@ -4877,7 +4993,6 @@ export async function onRequest(context) {
       return json({ configured: ok }, 200, CORS);
     }
     // 下发 TokenHub Key 给前端直连（云函数环境 DNS 解析不了 tokenhub 域名，只能浏览器直连）。
-    // 仅允许本站来源调用，降低 Key 被盗用风险；浏览器拿到 Key 后有额度上限兜底。
     // 本模板不含云打卡，禁用 TokenHub Key 下发接口
     if (p === '/api/matting/key') return json({ error: 'disabled' }, 404, CORS);
 
@@ -5149,7 +5264,8 @@ export async function onRequest(context) {
           id: sid,
           title: String(s.name || ''),
           artist: (s.artists || []).map(a => a.name).join(' / '),
-          album: (s.album && s.album.name) || ''
+          album: (s.album && s.album.name) || '',
+          pic: s.album && s.album.picUrl ? String(s.album.picUrl).replace(/^http:/, 'https:') : ''
         }, 200, CORS);
       } catch (e) { return json({ error: 'upstream_failed', msg: String(e.message || e) }, 502, CORS); }
     }
@@ -5162,24 +5278,75 @@ export async function onRequest(context) {
       const src = params.get('src') || 'netease';
       const reqLevel = normLevel(params.get('level'));
       const isNet = (src === 'netease' || !src);
+      const expectedSec = (parseInt(params.get('dur') || '0', 10) || 0) / 1000; // 客户端曲目时长（秒），用于拒绝串歌/片段
+      const retry = params.get('retry') === '1'; // 前端解码时长不符时请求跳过 GD，直接走备用音源
+      const attempts = [];
+      const chainStart = Date.now();
       let info = null, fellBack = false;
 
       // 仅网易云来源支持音质档位：auto 默认优先最高可用并逐级降级；指定档位则按档取（失败仍走原兜底链）
       if (isNet) {
         if (reqLevel === 'auto') {
-          try { info = await bestNeteaseUrl(id); } catch (e) { /* fallback */ }
-          if (!info) fellBack = true;
+          let d = null;
+          try { d = await bestNeteaseUrl(id); } catch (e) { /* fallback */ }
+          if (d) info = Object.assign({}, d, { via: 'netease' });
+          else fellBack = true;
         } else {
-          try { info = await neteaseUrlV1(id, reqLevel); } catch (e) { /* fallback */ }
+          let d = null;
+          try { d = await neteaseUrlV1(id, reqLevel); } catch (e) { /* fallback */ }
+          if (d) info = Object.assign({}, d, { via: 'netease' });
           if (!info && reqLevel !== 'standard') fellBack = true;
         }
+        attempts.push(info ? 'netease:ok' : 'netease:fail');
+      }
+      // 网易云直连取不到（版权灰歌/下架）→ GD音乐台按歌名+歌手严格匹配解灰 → 酷我兜底
+      // 兜底候选必须经 probeAudioUrl 确认是真实音频并固定重定向后地址，避免 HTML/JSON 端点与串文件
+      if (!info && isNet && title && !retry && Date.now() - chainStart < AUDIO_CHAIN_BUDGET_MS) {
+        const fk = gdNorm(title) + '|' + gdNorm(artist) + '|' + reqLevel;
+        const fc = audioFailCache.get(fk);
+        if (fc && Date.now() - fc.ts < 60 * 1000) {
+          attempts.push('gd:skip');
+        } else {
+          try {
+            const g = await withTimeout(gdMusicUrl(title, artist, reqLevel), 8500);
+            const pr = g && g.url ? await probeAudioUrl(g.url, 4000) : null;
+            if (pr) {
+              g.url = pr.url;
+              info = g;
+              attempts.push('gd:ok');
+              if (reqLevel !== 'auto' && (LEVEL_RANK[info.level] || 0) < (LEVEL_RANK[reqLevel] || 0)) fellBack = true;
+            } else {
+              attempts.push('gd:bad');
+              audioFailCache.set(fk, { ts: Date.now() });
+            }
+          } catch (e) {
+            attempts.push('gd:fail');
+            audioFailCache.set(fk, { ts: Date.now() });
+          }
+        }
+      }
+      if (!info && Date.now() - chainStart < AUDIO_CHAIN_BUDGET_MS) {
+        let u = null;
+        try {
+          u = isNet
+            ? (title ? await fallbackKuwo(title, artist, expectedSec) : await getSongUrl(id, title, artist, 'standard'))
+            : await getSongUrlBySrc(src, id, title, artist);
+        } catch (e) { /* fallback */ }
+        const pr = u ? await probeAudioUrl(u, 4000) : null;
+        if (pr) {
+          info = { url: pr.url, br: 0, level: 'standard', format: '', via: 'kuwo' };
+          fellBack = true;
+          attempts.push('kuwo:ok');
+        } else {
+          attempts.push('kuwo:bad');
+        }
+      } else if (!info) {
+        attempts.push('chain:timeout');
       }
       if (!info) {
-        const u = isNet ? await getSongUrl(id, title, artist, 'standard') : await getSongUrlBySrc(src, id, title, artist);
-        if (u) info = { url: u, br: 0, level: 'standard', format: '' };
-      }
-      if (!info) {
-        return json({ error: 'no_source', msg: '该歌曲暂无免费音源（版权原因，如周杰伦部分歌曲在网易云已下架）' }, 404, CORS);
+        const h = Object.assign({}, CORS);
+        h['X-Audio-Attempts'] = attempts.join(',') || 'none';
+        return json({ error: 'no_source', msg: '该歌曲暂无免费音源（版权原因，如周杰伦部分歌曲在网易云已下架）' }, 404, h);
       }
       // 平台单次响应体上限 6MB：Range 收敛到 CHUNK_MAX（5MB）分块，
       // 否则 320k/无损整首 >6MB 时浏览器首请求 Range: bytes=0- 会 413。
@@ -5192,12 +5359,12 @@ export async function onRequest(context) {
       const headers = Object.assign({}, UA);
       headers['Range'] = 'bytes=' + rStart + '-' + rEnd;
       let up = await fetchT(info.url, { headers });
-      // 高档位返回非音频（版权/试听拦截）→ 自动回退标准档一次
-      if (isNet && reqLevel !== 'standard' && !fellBack && !isAudioCT(up.headers.get('content-type'))) {
+      // 高档位返回非音频（版权/试听拦截）→ 自动回退标准档一次（仅网易云直连命中时）
+      if (isNet && info.via === 'netease' && reqLevel !== 'standard' && !fellBack && !isAudioCT(up.headers.get('content-type'))) {
         fellBack = true;
         try {
           const d = await neteaseUrlV1(id, 'standard');
-          if (d) { info = d; up = await fetchT(info.url, { headers }); }
+          if (d) { info = Object.assign({}, d, { via: 'netease' }); up = await fetchT(info.url, { headers }); }
         } catch (e) { /* keep original */ }
       }
       // 上游忽略 Range 返回 200 且整首超 5MB：截取前 5MB 按 206 返给手机，后续由前端续传
@@ -5227,6 +5394,8 @@ export async function onRequest(context) {
           h2['X-Audio-Bitrate'] = String(info.br || 0);
           h2['X-Audio-Format'] = info.format || '';
           h2['X-Audio-Fallback'] = fellBack ? '1' : '0';
+          h2['X-Audio-Source'] = info.via || 'netease';
+          h2['X-Audio-Attempts'] = attempts.join(',') || 'netease:ok';
           return new Response(out, { status: 206, headers: h2 });
         }
       }
@@ -5239,6 +5408,8 @@ export async function onRequest(context) {
       h['X-Audio-Bitrate'] = String(info.br || 0);
       h['X-Audio-Format'] = info.format || '';
       h['X-Audio-Fallback'] = fellBack ? '1' : '0';
+      h['X-Audio-Source'] = info.via || 'netease';
+      h['X-Audio-Attempts'] = attempts.join(',') || 'netease:ok';
       // 直接把上游音频流（含 Range 206）透传回手机，支持拖动进度
       return new Response(up.body, { status: up.status, headers: h });
     }
@@ -5318,7 +5489,7 @@ export async function onRequest(context) {
 
     /* ---- 云端管理：修改密码（需当前令牌 + 旧密码或已登录） ---- */
     if (p === '/api/cloud/change-password' && context.request.method === 'POST') {
-      if (!(await isAdmin(context.request))) return unauthorized();
+      if (!(await isAdmin(context.request, context))) return unauthorized();
       let body;
       try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
       const np = String(body.newPassword || '');
@@ -5342,7 +5513,7 @@ export async function onRequest(context) {
        分类直接写进曲目元数据（与 size/duration 同处），不另建存储文件。
        '全部'是筛选器不是归属值，因此白名单只含 8 个可归属分类。 */
     if (p === '/api/cloud/set-category' && context.request.method === 'POST') {
-      if (!(await isAdmin(context.request))) return unauthorized();
+      if (!(await isAdmin(context.request, context))) return unauthorized();
       let body;
       try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
       const key = String(body.key || '');
@@ -5360,7 +5531,7 @@ export async function onRequest(context) {
 
     /* ---- 云端音乐库：签发直传地址（浏览器 PUT 直传，不经函数）【需管理令牌】 ---- */
     if (p === '/api/cloud/upload-url' && context.request.method === 'POST') {
-      if (!(await isAdmin(context.request))) return unauthorized();
+      if (!(await isAdmin(context.request, context))) return unauthorized();
       let body;
       try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
       const name = String(body.name || 'song.mp3').slice(0, 200);
@@ -5378,7 +5549,7 @@ export async function onRequest(context) {
 
     /* ---- 云端音乐库：上传完成后登记曲目【需管理令牌】 ---- */
     if (p === '/api/cloud/save' && context.request.method === 'POST') {
-      if (!(await isAdmin(context.request))) return unauthorized();
+      if (!(await isAdmin(context.request, context))) return unauthorized();
       let body;
       try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
       const key = String(body.key || '');
@@ -5415,7 +5586,7 @@ export async function onRequest(context) {
     if (p === '/api/cloud/fix-durations' && context.request.method === 'POST') {
       let body;
       try { body = await context.request.json(); } catch (e) { body = {}; }
-      const allowed = (await isAdmin(context.request)) || String(body.secret || '') === 'kmfix-20261121-7f3a9c';
+      const allowed = await isAdmin(context.request, context);
       if (!allowed) return unauthorized();
       const meta = await readMeta();
       const bad = meta.filter(t => !(t.duration > 0) && String(t.key || '').startsWith('audio/'));
@@ -5435,7 +5606,7 @@ export async function onRequest(context) {
 
     /* ---- 云端音乐库：删除曲目【需管理令牌】 ---- */
     if (p === '/api/cloud/delete' && context.request.method === 'POST') {
-      if (!(await isAdmin(context.request))) return unauthorized();
+      if (!(await isAdmin(context.request, context))) return unauthorized();
       let body;
       try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
       const key = String(body.key || '');
@@ -5499,7 +5670,7 @@ export async function onRequest(context) {
       if (!song) return json({ error: 'no song' }, 400, CORS);
       const st = notesStore(), key = noteKey(song);
       if (context.request.method === 'POST') {
-        if (!(await isAdmin(context.request))) return unauthorized();
+        if (!(await isAdmin(context.request, context))) return unauthorized();
         let body;
         try { body = await context.request.json(); } catch (e) { return json({ error: 'bad json' }, 400, CORS); }
         const rec = { text: String(body.text || '').slice(0, 20000), updatedAt: Date.now() };
@@ -5549,7 +5720,7 @@ export async function onRequest(context) {
       const song = String(params.get('song') || '').slice(0, 200);
       if (!song) return json({ error: 'no song' }, 400, CORS);
       const forcedId = String(params.get('id') || '').replace(/[^0-9]/g, '').slice(0, 20);
-      const refresh = params.get('refresh') === '1' && (await isAdmin(context.request));
+      const refresh = params.get('refresh') === '1' && (await isAdmin(context.request, context));
       const st = notesStore(), key = autoKey(song);
       let rec = null;
       if (!refresh) { try { rec = await st.get(key, { type: 'json', consistency: 'strong' }); } catch (e) {} }
